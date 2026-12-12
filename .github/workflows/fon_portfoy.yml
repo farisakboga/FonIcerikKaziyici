@@ -2,16 +2,26 @@ name: Fon Portföy Verisi Güncelle
 
 on:
   schedule:
-    # Her gün saat 19:00 UTC (22:00 Türkiye saati) — borsa kapandıktan sonra
+    # Hafta içi her gün 19:00 UTC (22:00 Türkiye saati) — borsa kapandıktan sonra
     - cron: '0 19 * * 1-5'
   workflow_dispatch:
     # Elle de çalıştırılabilir (GitHub arayüzünden "Run workflow" butonu)
+    inputs:
+      debug:
+        description: 'FVT debug modu (sayfa HTML ve JSON yanıtlarını artifact olarak kaydet)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: fon-portfoy-guncelle
+  cancel-in-progress: false
 
 jobs:
   scrape-and-publish:
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      FVT_DEBUG: ${{ inputs.debug && '1' || '0' }}
     timeout-minutes: 60
 
     permissions:
@@ -28,20 +38,20 @@ jobs:
 
       - name: Bağımlılıkları yükle
         run: |
-          pip install playwright pandas openpyxl beautifulsoup4
+          pip install playwright pandas
           playwright install firefox
           playwright install-deps firefox
 
-      - name: Fintables oturumu için çerezleri ayarla
-        env:
-          FINTABLES_COOKIES: ${{ secrets.FINTABLES_COOKIES }}
-        run: |
-          # Eğer Fintables giriş gerektiriyorsa bu adımı kullan,
-          # gerektirmiyorsa bu adımı silebilirsin.
-          echo "Çerezler ayarlanıyor (gerekirse)..."
-
       - name: Scripti çalıştır
         run: python fon_portfoy_scraper.py
+
+      - name: Debug çıktısını artifact olarak yükle
+        if: ${{ always() && inputs.debug }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fvt-debug
+          path: fvt_debug/
+          if-no-files-found: ignore
 
       - name: JSON dosyasını repoya commit et
         run: |
@@ -50,4 +60,5 @@ jobs:
           git add fonlar_portfoy_gecmisi.json
           # Değişiklik yoksa commit atma
           git diff --staged --quiet || git commit -m "chore: fon portföy verisi güncellendi [$(date '+%Y-%m-%d %H:%M')]"
+          git pull --rebase
           git push
